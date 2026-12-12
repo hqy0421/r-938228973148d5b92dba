@@ -70,3 +70,65 @@ test('an unavailable supplement records an actual failed import', async () => {
   assert.match(await browser.evaluate('document.querySelector("#publish-result").innerText'), /扩展附录资料缺席/);
   assert.deepEqual(browser.errors, []);
 });
+
+test('an archived atlas run replays its waits and budgets in an empty session', async () => {
+  await browser.click('#tab-run');
+  await browser.form('#scenario', 'atlas');
+  await browser.form('#collection', 'upland');
+  await browser.form('#extraDelay', '260');
+  await browser.form('#publicationLimit', '60');
+  assert.equal(await launch(), 'ready');
+  await browser.click('#tab-handoff');
+  assert.match(await browser.evaluate('document.querySelector("#publish-result").innerText'), /刊发暂缓/);
+
+  await browser.evaluate(`(() => {
+    window.__recordBlob = null;
+    URL.createObjectURL = blob => { window.__recordBlob = blob; return 'blob:captured'; };
+    HTMLAnchorElement.prototype.click = function () {};
+  })()`);
+  await browser.click('#save-record');
+  const record = await browser.evaluate('window.__recordBlob.text()');
+  const saved = JSON.parse(record);
+  assert.deepEqual(saved.source.settings, {
+    scenario: 'atlas', collection: 'upland', adjustment: 'chart',
+    extraDelay: 260, publicationLimit: 60, deadline: 1600, appendixSource: 'available',
+  });
+  assert.equal(saved.observation.verdict.allowed, false);
+
+  await browser.evaluate('localStorage.clear()');
+  await browser.visit(site.url);
+  await browser.click('#tab-run');
+  await browser.form('#publicationLimit', '600');
+  await browser.click('#tab-handoff');
+  await browser.evaluate(`(() => {
+    const input = document.querySelector('#import-record');
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([${JSON.stringify(record)}], 'record.json', { type: 'application/json' }));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await browser.waitFor('Boolean(document.querySelector("#record-readability"))');
+  assert.match(await browser.evaluate('document.querySelector("#record-readability").innerText'), /原设置齐全/);
+  assert.match(await browser.evaluate('document.querySelector("#publish-result").innerText'), /刊发预算满足/);
+  assert.match(await browser.evaluate('document.querySelector(".details-list").innerText'),
+    /原刊发判定[\s\S]*刊发暂缓[\s\S]*同启动时间按现行预算[\s\S]*刊发预算满足/);
+
+  await browser.click('#replay-run');
+  assert.equal(await browser.waitFor(`(() => {
+    const state = document.querySelector('#run-state')?.dataset.state;
+    return state && state !== 'loading' ? state : false;
+  })()`), 'ready');
+  await browser.click('#tab-handoff');
+  assert.match(await browser.evaluate('document.querySelector("#replay-status").innerText'), /旧判定：刊发暂缓/);
+  assert.match(await browser.evaluate('document.querySelector("#replay-time").innerText'),
+    /同一启动时间.*600 ms 预算下刊发预算满足/);
+  const table = await browser.evaluate('document.querySelector("#replay-table").innerText');
+  assert.match(table, /旧记录/);
+  assert.match(table, /复演/);
+  assert.match(table, /丘陵观测小刊/);
+  const replaySetup = await browser.evaluate(
+    '[...document.querySelectorAll("#replay-table tbody tr")].map(row => row.children[4].innerText)');
+  assert.deepEqual(replaySetup, ['60 ms', '600 ms']);
+  assert.deepEqual(browser.errors, []);
+});
+

@@ -6,6 +6,7 @@ import { footerLines } from '../../lab/editorial/footnotes.mjs';
 
 export function publicationDecision(run, publicationLimit) {
   if (!run) return { allowed: false, code: 'unselected', label: '选择一条试验记录' };
+  if (run.verdict && publicationLimit == null) return { ...run.verdict };
   const limit = publicationLimit ?? run.settings.publicationLimit;
   if (run.status !== 'ready' || !run.paper) {
     return { allowed: false, code: run.status, label: run.issue || '出版内容尚未生成', limit };

@@ -61,6 +61,14 @@ export const defaultSettings = Object.freeze({
   appendixSource: 'available',
 });
 
+export const settingLabels = Object.freeze({
+  adjustment: '追加等待的模块',
+  extraDelay: '追加等待时长',
+  publicationLimit: '刊发预算',
+  deadline: '等待上限',
+  appendixSource: '附录资料',
+});
+
 function numberBetween(value, min, max, fallback) {
   if (value === '' || value == null) return fallback;
   const candidate = Number(value);

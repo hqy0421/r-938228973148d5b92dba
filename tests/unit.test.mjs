@@ -6,10 +6,11 @@ import { topologyLevels } from '../src/analysis/topology.mjs';
 import { resourceWindows } from '../src/analysis/resources.mjs';
 import { ExperimentSession } from '../src/experiment/session.mjs';
 import { acceptTrace, normalizeResources } from '../src/experiment/trace.mjs';
-import { archiveDocument, archiveImport } from '../src/storage/archive.mjs';
+import { archiveDocument, readArchive } from '../src/storage/archive.mjs';
 import { readLibrary, saveLibrary } from '../src/storage/library.mjs';
 import { writeRegister, readRegister } from '../src/storage/editions.mjs';
 import { publicationDecision, makeEdition, editionText } from '../src/publication/decision.mjs';
+import { replayComparison, replaySettings, replaySummary } from '../src/publication/replay.mjs';
 import { registerIssue, toggledIssue, removeIssue, registerReceipt } from '../src/publication/register.mjs';
 import { proofReadout } from '../src/publication/material.mjs';
 import { coverageByStation } from '../lab/foundation/calendar.mjs';
@@ -70,12 +71,65 @@ test('captured resources keep query strings and reject entries from other origin
   assert.equal(acceptTrace({ id: 'unknown', type: 'begin', at: 3 }), null);
 });
 
-test('actual issue rows survive the archive exchange', () => {
-  const run = readyRun();
-  const record = archiveImport(JSON.stringify(archiveDocument(run)));
-  assert.notEqual(record.id, run.id);
-  assert.equal(record.status, 'ready');
-  assert.deepEqual(record.paper.sections[0].columns[0][0], { title: '北岸', detail: '', value: '22' });
+test('an archived record keeps its original launch verdict and replays its settings', () => {
+  const run = { ...readyRun(), settings: settingsFor({ extraDelay: 260, publicationLimit: 60, deadline: 1600 }) };
+  const text = JSON.stringify(archiveDocument(run));
+  const { run: imported, report } = readArchive(text);
+  assert.equal(report.readability, 'full');
+  assert.deepEqual(report.missing, []);
+  assert.equal(imported.origin, 'import');
+  assert.equal(imported.verdict.allowed, false);
+  assert.equal(imported.verdict.limit, 60);
+  assert.equal(imported.verdict.source, 'recorded');
+  assert.equal(imported.settings.extraDelay, 260);
+  assert.equal(imported.settings.publicationLimit, 60);
+  assert.equal(publicationDecision(imported).code, 'budget');
+  const rechecked = publicationDecision({ ...imported, verdict: null }, 300);
+  assert.equal(rechecked.allowed, true);
+  assert.equal(rechecked.limit, 300);
+});
+
+test('replay keeps the old verdict while the same launch time passes a higher budget', () => {
+  const original = {
+    ...readyRun(),
+    elapsed: 260,
+    settings: settingsFor({ extraDelay: 260, publicationLimit: 60 }),
+  };
+  const settings = replaySettings(original, 600);
+  const replay = { ...readyRun(), id: '5000-b200', elapsed: 260, settings };
+  const comparison = replayComparison(original, replay);
+  assert.equal(comparison.before.allowed, false);
+  assert.equal(comparison.after.allowed, true);
+  assert.equal(comparison.rechecked.allowed, true);
+  assert.equal(comparison.sameElapsed, true);
+  assert.equal(comparison.sameLaunch, true);
+  assert.equal(comparison.sameBudget, false);
+  assert.match(replaySummary(comparison), /旧判定：刊发暂缓/);
+  assert.match(replaySummary(comparison), /复演判定：刊发预算满足/);
+  assert.equal(publicationDecision(original).code, 'budget');
+  assert.equal(publicationDecision(original, 600).allowed, true);
+});
+
+test('a version one record without saved settings reports what stays readable', () => {
+  const run = { ...readyRun(), settings: settingsFor({ extraDelay: 260, publicationLimit: 60 }) };
+  const document = archiveDocument(run);
+  const legacy = {
+    schema: document.schema, version: 1, created: document.created,
+    source: { scenario: document.source.scenario, collection: document.source.collection },
+    observation: document.observation,
+  };
+  const { run: imported, report } = readArchive(JSON.stringify(legacy));
+  assert.equal(report.readability, 'minimal');
+  assert.ok(report.missing.includes('追加等待时长'));
+  assert.equal(imported.verdict.allowed, false);
+  assert.equal(imported.verdict.source, 'recorded');
+  assert.equal(imported.settings.extraDelay, 0);
+  const stripped = { ...legacy, observation: { ...legacy.observation, verdict: undefined } };
+  const { run: bare, report: bareReport } = readArchive(JSON.stringify(stripped));
+  assert.equal(bare.verdict.source, 'unavailable');
+  assert.match(bare.verdict.label, /无法复原/);
+  assert.ok(bareReport.notes.some(line => line.includes('无法复原')));
+  assert.equal(bare.paper.title, run.paper.title);
 });
 
 test('the current library persists a completed sample and settings', () => {

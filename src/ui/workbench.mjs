@@ -34,8 +34,9 @@ export function launchForm(settings, active, handlers) {
   const values = () => Object.fromEntries(new FormData(form));
   form.addEventListener('change', event => {
     const supplied = values();
-    if (event.target.name === 'scenario') delete supplied.adjustment;
-    handlers.configure(supplied, event.target.name === 'scenario');
+    const restart = event.target.name === 'scenario';
+    if (restart) delete supplied.adjustment;
+    handlers.configure(supplied, restart);
   });
   form.addEventListener('submit', event => {
     event.preventDefault();
@@ -71,12 +72,16 @@ export function runHistory(runs, selected, choose, remove) {
 export function renderSummary(run, budget, active) {
   if (!run) return paragraph('从启动设定运行一条线路以生成现场文稿。');
   const gate = publicationDecision(run, budget);
+  const recorded = run.verdict
+    ? paragraph(`原刊发判定：${run.verdict.allowed ? '刊发预算满足' : '刊发暂缓'} · ${run.verdict.label}`, 'run-verdict')
+    : null;
   return el('div', { class: 'overview' },
     el('div', { class: 'run-header' },
       el('h2', {}, run.scenarioLabel),
       el('span', { id: 'run-state', class: `tag tag-${run.status}`, dataset: { state: run.status } }, statuses[run.status])),
     paragraph(setupDescription(run.settings), 'run-setup'),
     notice(gate.label, gate.allowed ? 'good' : run.status === 'loading' || active ? 'info' : 'caution', 'edition-status'),
+    recorded,
     el('dl', { class: 'stat-grid' }, publicationMetrics(run).map(({ label, value }) => stat(label, value))),
   );
 }

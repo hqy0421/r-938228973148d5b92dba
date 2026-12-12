@@ -11,13 +11,17 @@ function newFrame(run) {
   return frame;
 }
 
-function runRecord(input) {
+function runRecord(input, replayOf = null) {
   const settings = settingsFor(input);
   return {
     id: crypto.randomUUID(),
     createdAt: new Date().toISOString(),
     settings,
     scenarioLabel: getScenario(settings.scenario).label,
+    origin: 'live',
+    verdict: null,
+    importReport: null,
+    replayOf,
     status: 'loading',
     elapsed: null,
     frameAt: null,
@@ -53,9 +57,9 @@ export class ExperimentRunner {
     return this.#current?.run.status === 'loading';
   }
 
-  run(input) {
+  run(input, options = {}) {
     if (this.active) throw new Error('当前试验仍在启动');
-    const run = runRecord(input);
+    const run = runRecord(input, options.replayOf ?? null);
     const frame = newFrame(run);
     this.#current = { frame, run };
     this.#mount.replaceChildren(frame);
@@ -129,6 +133,7 @@ export class ExperimentRunner {
     run.paper = data.paper ?? null;
     run.issue = String(data.reason ?? '');
     run.resources = normalizeResources(data.resources);
+    run.verdict = null;
     this.#emit('settled', run);
   }
 

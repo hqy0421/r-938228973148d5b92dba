@@ -9,6 +9,7 @@ import { handoffView } from './handoff-view.mjs';
 
 import { readRegister, writeRegister } from '../storage/editions.mjs';
 import { registerIssue, removeIssue, toggledIssue } from '../publication/register.mjs';
+import { replaySettings } from '../publication/replay.mjs';
 import { analyticsView } from './analytics-view.mjs';
 import { ledgerView } from './ledger-view.mjs';
 import { observationView } from './observation-view.mjs';
@@ -101,6 +102,17 @@ function repeat() {
   if (recent) launch(recent.settings);
 }
 
+function replay(record) {
+  state.latest = null;
+  try {
+    const config = session.configure(replaySettings(record, session.settings.publicationLimit));
+    runner.run(config, { replayOf: record.id });
+    message(`按 ${record.id.slice(0, 8)} 的资料、等待与截止设置复演，预算 ${config.publicationLimit} ms`);
+  } catch (error) {
+    message(error instanceof Error ? error.message : '复演无法启动');
+  }
+}
+
 function importRun(run) {
   session.import(run);
   persist();
@@ -145,7 +157,9 @@ function renderWorkspace() {
   if (state.tab === 'observation') region.replaceChildren(observationView(selected, state.observation));
   if (state.tab === 'analytics') region.replaceChildren(analyticsView(session.runs, selected, state.analytics));
   if (state.tab === 'handoff') region.replaceChildren(handoffView(
-    selected, session.settings.publicationLimit, state.handoff, { importRun, message, rememberEdition },
+    selected, session.settings.publicationLimit, state.handoff, {
+      importRun, message, rememberEdition, replay, runs: session.runs, canReplay: !runner.active,
+    },
   ));
   if (state.tab === 'ledger') region.replaceChildren(ledgerView(register, session.runs, state.ledger, {
     toggle: id => updateRegister(toggledIssue, id), remove: id => updateRegister(removeIssue, id),
